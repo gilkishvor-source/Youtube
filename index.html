@@ -1,42 +1,121 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>YouTube test</title>
+<title>Clip player</title>
 <style>
 :root{color-scheme:light dark}
-body{margin:0;padding:20px;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText}
+body{margin:0;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText}
 main{max-width:720px;margin:auto}
-h1{font-size:1.4rem}
-.v{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
-iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.r{display:flex;gap:8px;margin:16px 0 8px}
-input{flex:1;min-width:0;padding:12px;font-size:1rem;border:1px solid GrayText;border-radius:8px}
-button{padding:12px 20px;font-size:1rem;font-weight:700;border:0;border-radius:8px;background:#c4161c;color:#fff}
-</style>
-</head>
-<body>
-<main>
-<h1>YouTube test</h1>
-<div class="v"><iframe id="p" title="YouTube video" src="https://www.youtube.com/embed/aqz-KE-bpKQ" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
-<div class="r"><input id="u" placeholder="Paste a YouTube link" aria-label="YouTube link"><button id="b">Play</button></div>
+#top{position:sticky;top:0;z-index:2;background:Canvas;padding:10px 12px;border-bottom:1px solid #8884}
+.r{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px}
+button,select,.load{flex:0 0 auto;padding:9px 14px;font:700 .85rem system-ui,sans-serif;border:0;border-radius:11px;background:#8883;color:inherit;max-width:100%}
+select{background:Canvas;border:1px solid #8886}
+.on,.load{background:#c4161c;color:#fff}
+#m{margin:0;font-size:.8rem;opacity:.7}
+.card{margin:0 0 18px;scroll-margin-top:170px}
+.v{position:relative;aspect-ratio:16/9;background:#000;cursor:pointer}
+.v img{width:100%;height:100%;object-fit:cover}
+.v iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.d{position:absolute;right:8px;bottom:8px;background:#000c;color:#fff;font-size:.75rem;padding:2px 6px;border-radius:5px}
+h3{margin:8px 12px 2px;font-size:1rem}
+.s{margin:0 12px;font-size:.8rem;opacity:.7}
+#more{display:block;margin:0 auto 30px}
+</style></head><body><main>
+<div id="top">
+<div class="r"><label class="load">Load JSON<input id="f" type="file" accept=".json,application/json" multiple hidden></label>
+<select id="so" aria-label="Sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="q">Quality</option><option value="sm">Works alone</option><option value="len">Shortest</option><option value="time">Talk order</option></select></div>
+<div class="r" id="sh"></div>
+<div class="r"><select id="ds" aria-label="Discourse"></select></div>
 <p id="m" role="status"></p>
+</div>
+<div id="list"></div>
+<button id="more">Show more</button>
 </main>
 <script>
-function videoId(t){
-  t=t.trim();
-  var m=t.match(/(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/);
-  return m?m[1]:/^[\w-]{11}$/.test(t)?t:null;
+var $=function(i){return document.getElementById(i)},links={},clips=[],view=[],shown=20,shelf='short',player=null,cur=-1,ready=false,started=false;
+var SH=[['hook','Hooks'],['short','Short clips'],['medium','Medium clips'],['long','Long clips'],['close','Close']];
+try{links=JSON.parse(localStorage.getItem('cp_links'))||{};clips=JSON.parse(localStorage.getItem('cp2_clips'))||[]}catch(e){}
+function id(u){var m=String(u||'').match(/(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/);return m?m[1]:''}
+function obj(x){return typeof x==='string'?JSON.parse(x):x}
+function read(d,out){
+  if(d.ls){ /* save state: links, and bookmarks */
+    if(d.ls['sgfiles2:tree'])obj(d.ls['sgfiles2:tree']).files.forEach(function(f){if(f.ytid)links[f.n]=f.ytid});
+    if(d.ls['sgfiles2-bm'])out.state=obj(d.ls['sgfiles2-bm']).items;
+    return;
+  }
+  (d.tracks||(d.bookmarks?[d]:[])).forEach(function(t){
+    var y=id(t.discourse&&t.discourse.youtube);
+    (t.bookmarks||[]).forEach(function(b){if(y)links[b.fn]=y;out.tracks.push(b)});
+  });
 }
-function play(){
-  var id=videoId(document.getElementById('u').value);
-  document.getElementById('m').textContent=id?'':'That is not a YouTube video link.';
-  if(id)document.getElementById('p').src='https://www.youtube.com/embed/'+id+'?autoplay=1';
+function shelves(b){
+  var st=b.st||[];if(st.indexOf('st_hook')>=0&&st.indexOf('st_close')>=0)return['hook','close'];
+  if(b.role==='hook')return['hook'];if(b.role==='end')return['close'];
+  var d=b.e-b.s;return[d>240?'long':d>120?'medium':'short'];
 }
-document.getElementById('b').onclick=play;
-document.getElementById('u').onkeydown=function(e){if(e.key==='Enter')play()};
+$('f').onchange=async function(){
+  var out={tracks:[],state:null},bad=0;
+  for(var f of this.files){try{read(JSON.parse(await f.text()),out)}catch(e){bad++}}
+  this.value='';
+  var B=out.tracks.length?out.tracks:out.state;
+  if(B){var seen={};clips=[];B.forEach(function(b){var s=Math.max(0,b.s+(b.ps||0)),e=b.e+(b.pe||0),k=b.fn+'|'+s+'|'+e;if(!seen[k]){seen[k]=1;clips.push({n:b.n||0,fn:b.fn,s:s,e:e,t:b.title||b.t||'Clip',q:b.q||0,sm:b.sm||0,sh:shelves(b)})}})}
+  try{localStorage.setItem('cp_links',JSON.stringify(links));localStorage.setItem('cp2_clips',JSON.stringify(clips))}catch(e){}
+  if(B&&!clips.some(function(c){return c.sh.indexOf(shelf)>=0})){var x=SH.filter(function(k){return clips.some(function(c){return c.sh.indexOf(k[0])>=0})})[0];if(x)shelf=x[0]}
+  dis();draw(bad?bad+' file(s) could not be read.':'');
+};
+function time(s){s=Math.floor(s);var h=s/3600|0,m=(s/60|0)%60;return(h?h+':':'')+String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function name(f){return f.replace(/\.(vtt|srt|txt)$/i,'')}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
+function dis(){
+  var d=$('ds');d.textContent='';d.add(new Option('All discourses',''));
+  Array.from(new Set(clips.map(function(c){return c.fn}))).sort().forEach(function(f){d.add(new Option(name(f),f))});
+}
+function draw(note){
+  stop();
+  var dk=$('ds').value,so=$('so').value,base=clips.filter(function(c){return!dk||c.fn===dk});
+  $('sh').textContent='';
+  SH.forEach(function(k){var b=el('button',k[0]===shelf?'on':'',k[1]+' '+base.filter(function(c){return c.sh.indexOf(k[0])>=0}).length);b.onclick=function(){shelf=k[0];shown=20;draw()};$('sh').appendChild(b)});
+  var by={new:function(a,b){return b.n-a.n},old:function(a,b){return a.n-b.n},q:function(a,b){return b.q-a.q||b.n-a.n},sm:function(a,b){return b.sm-a.sm||b.n-a.n},len:function(a,b){return(a.e-a.s)-(b.e-b.s)},time:function(a,b){return a.fn.localeCompare(b.fn)||a.s-b.s}};
+  view=base.filter(function(c){return c.sh.indexOf(shelf)>=0}).sort(by[so]);
+  $('list').textContent='';add(0);
+  var no=view.filter(function(c){return!links[c.fn]}).length;
+  $('m').textContent=note||(!clips.length?'Tap Load JSON.':view.length+' clips'+(no?'. '+no+' have no link: load your save state too.':''));
+}
+function add(from){
+  view.slice(from,shown).forEach(function(c,j){
+    var i=from+j,card=el('div','card'),v=el('div','v');card.id='c'+i;v.id='v'+i;
+    thumb(v,i);card.appendChild(v);card.appendChild(el('h3','',c.t));
+    card.appendChild(el('p','s',name(c.fn)+' | '+time(c.s)+' to '+time(c.e)));$('list').appendChild(card);
+  });
+  $('more').hidden=shown>=view.length;
+}
+function thumb(v,i){
+  var c=view[i],y=links[c.fn];v.textContent='';
+  if(y){var m=el('img');m.loading='lazy';m.alt='Play';m.src='https://i.ytimg.com/vi/'+y+'/hqdefault.jpg';v.appendChild(m)}
+  v.appendChild(el('span','d',y?'\u25B6 '+time(c.e-c.s):'No link'));v.onclick=function(){play(i)};
+}
+function stop(){
+  if(player){try{player.destroy()}catch(e){}player=null}
+  if(cur>=0&&$('v'+cur))thumb($('v'+cur),cur);cur=-1;
+}
+function play(i){
+  var c=view[i];if(!c||!links[c.fn]||i===cur)return;
+  if(!ready){$('m').textContent='Player is still loading. Tap again.';return}
+  stop();cur=i;started=false;
+  var v=$('v'+i),h=el('div');v.textContent='';v.appendChild(h);
+  player=new YT.Player(h,{videoId:links[c.fn],playerVars:{playsinline:1,autoplay:1,start:Math.floor(c.s),end:Math.ceil(c.e)},events:{
+    onReady:function(e){e.target.loadVideoById({videoId:links[c.fn],startSeconds:c.s,endSeconds:c.e})},
+    onStateChange:function(e){if(e.data===1)started=true;if(e.data===0&&started){started=false;next()}},
+    onError:function(){$('m').textContent='This video cannot play here.'}}});
+}
+function next(){
+  for(var i=cur+1;i<view.length;i++)if(links[view[i].fn]){if(i>=shown){var f=shown;shown+=20;add(f)}$('c'+i).scrollIntoView({behavior:'smooth'});return play(i)}
+}
+$('so').onchange=$('ds').onchange=function(){shown=20;draw()};
+$('more').onclick=function(){var f=shown;shown+=20;add(f)};
+function onYouTubeIframeAPIReady(){ready=true}
+dis();draw();
 </script>
-</body>
-</html>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>
