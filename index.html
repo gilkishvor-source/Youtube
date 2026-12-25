@@ -99,7 +99,8 @@ async function loadFiles(files,record){
   try{localStorage.setItem('cp_links',JSON.stringify(links));localStorage.setItem('cp2_clips',JSON.stringify(clips))}catch(e){}
   if(B&&!clips.some(function(c){return c.sh.indexOf(shelf)>=0})){var x=SH.filter(function(k){return clips.some(function(c){return c.sh.indexOf(k[0])>=0})})[0];if(x)shelf=x[0]}
   mfDb(true);dis();draw(bad?bad+' file(s) could not be read.':subs?subs+' subtitle file(s) loaded.':'');
-  if(record&&keep.length)hRecord(keep);
+  if(B)hMark();
+  if(record&&keep.length)hRecord(keep).then(hMark);
 }
 function time(s){s=Math.floor(s);var h=s/3600|0,m=(s/60|0)%60;return(h?h+':':'')+String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function name(f){return f.replace(/\.(vtt|srt|txt)$/i,'')}
@@ -257,6 +258,21 @@ async function hRecord(list){
   }catch(e){$('m').textContent='Loaded, but not saved to history. Check the internet and the database rules.';return}}
   if(done)$('m').textContent=done+' file(s) added to history.';
 }
+/* cp_at = when this device last got its clips. On opening, a history session replaces them only if it is newer (or there are none). */
+function hAt(){try{return +localStorage.getItem('cp_at')||0}catch(e){return 0}}
+function hMark(){try{localStorage.setItem('cp_at',Date.now())}catch(e){}}
+async function hResume(){
+  var at=hAt(),all;try{all=Object.values(await hReq('history')||{}).sort(function(a,b){return b.time-a.time})}catch(e){return}
+  var me=hWho().toLowerCase(),top=all.filter(function(x){return me&&String(x.who).toLowerCase()===me})[0];
+  if(clips.length&&!(top&&top.time>at))return;
+  top=top||all[0];if(!top)return;
+  try{
+    var set=all.filter(function(x){return x.who===top.who&&top.time-x.time<30000}).reverse(),files=[]; /* files loaded together */
+    for(var x of set)files.push(new File([await hUnpack(await hReq('files/'+x.file),x.gz)],x.name));
+    if(hAt()!==at||cur>=0)return; /* the user loaded or played something meanwhile */
+    await loadFiles(files,false);$('m').textContent='Opened '+(me&&top.who.toLowerCase()===me?'your last session: ':'the last public session: ')+top.name;
+  }catch(e){}
+}
 function hDraw(){
   $('hmine').className=HT==='mine'?'on':'';$('hteam').className=HT==='team'?'on':'';
   var me=hWho().toLowerCase(),L=$('hl');$('hwho').textContent=me?'Name: '+hWho():'No name yet';L.textContent='';
@@ -282,6 +298,7 @@ $('hmine').onclick=function(){HT='mine';hDraw()};$('hteam').onclick=function(){H
 $('hname').onclick=function(){hAsk();hDraw()};
 function onYouTubeIframeAPIReady(){ready=true}
 dis();draw();
+setTimeout(hResume,0);
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script type="text/plain" id="mf-src"><!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
