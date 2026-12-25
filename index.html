@@ -21,6 +21,14 @@ select{background:Canvas;border:1px solid #8886}
 h3{margin:8px 12px 2px;font-size:1rem}
 .s{margin:0 12px;font-size:.8rem;opacity:.7}
 #more{display:block;margin:0 auto 30px}
+.o{position:absolute;inset:0;z-index:1;color:#fff;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.o button{background:#0009;color:#fff}
+.pp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%!important;font-size:1.3rem!important}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:4px 6px;background:#0008;font-size:.75rem}
+.bar input{flex:1;min-width:0;accent-color:#f03}
+.hide .pp,.hide .bar{visibility:hidden}
+.sk{position:absolute;top:42%;font-weight:700;background:#000a;padding:8px 12px;border-radius:20px;pointer-events:none}
+.v.full{position:fixed;inset:0;z-index:10;aspect-ratio:auto}
 </style></head><body><main>
 <div id="top">
 <div class="r"><label class="load">Load JSON<input id="f" type="file" accept=".json,application/json" multiple hidden></label>
@@ -86,7 +94,7 @@ function add(from){
   view.slice(from,shown).forEach(function(c,j){
     var i=from+j,card=el('div','card'),v=el('div','v');card.id='c'+i;v.id='v'+i;
     thumb(v,i);card.appendChild(v);card.appendChild(el('h3','',c.t));
-    card.appendChild(el('p','s',name(c.fn)+' | '+time(c.s)+' to '+time(c.e)));$('list').appendChild(card);
+    card.appendChild(el('p','s',name(c.fn)+' | '+time(c.s)+' to '+time(c.e)+(c.q?' | Quality '+c.q:'')+' | '+time(c.e-c.s)));$('list').appendChild(card);
   });
   $('more').hidden=shown>=view.length;
 }
@@ -95,22 +103,71 @@ function thumb(v,i){
   if(y){var m=el('img');m.loading='lazy';m.alt='Play';m.src='https://i.ytimg.com/vi/'+y+'/hqdefault.jpg';v.appendChild(m)}
   v.appendChild(el('span','d',y?'\u25B6 '+time(c.e-c.s):'No link'));v.onclick=function(){play(i)};
 }
+var full=false,timer=0;
 function stop(){
+  clearInterval(timer);
   if(player){try{player.destroy()}catch(e){}player=null}
-  if(cur>=0&&$('v'+cur))thumb($('v'+cur),cur);cur=-1;
+  if(cur>=0&&$('v'+cur)){$('v'+cur).classList.remove('full');thumb($('v'+cur),cur)}cur=-1;
 }
 function play(i){
   var c=view[i];if(!c||!links[c.fn]||i===cur)return;
   if(!ready){$('m').textContent='Player is still loading. Tap again.';return}
   stop();cur=i;started=false;
-  var v=$('v'+i),h=el('div');v.textContent='';v.appendChild(h);
-  player=new YT.Player(h,{videoId:links[c.fn],playerVars:{playsinline:1,autoplay:1,start:Math.floor(c.s),end:Math.ceil(c.e)},events:{
-    onReady:function(e){e.target.loadVideoById({videoId:links[c.fn],startSeconds:c.s,endSeconds:c.e})},
+  var v=$('v'+i),h=el('div');v.textContent='';v.appendChild(h);if(full)v.classList.add('full');
+  player=new YT.Player(h,{videoId:links[c.fn],playerVars:{playsinline:1,autoplay:1,controls:0,disablekb:1,fs:0,rel:0},events:{
+    onReady:function(e){e.target.loadVideoById({videoId:links[c.fn],startSeconds:c.s})},
     onStateChange:function(e){if(e.data===1)started=true;if(e.data===0&&started){started=false;next()}},
     onError:function(){$('m').textContent='This video cannot play here.'}}});
+  controls(v,c);
 }
+function controls(v,c){
+  var o=el('div','o'),pp=el('button','pp','\u275A\u275A'),bar=el('div','bar'),t=el('span'),r=el('input'),fs=el('button','','\u26F6'),sk=el('span','sk');
+  var len=c.e-c.s,hideAt=Date.now()+2500,drag=false,last=0,side=0,sum=0,one=0,off=0;
+  r.type='range';r.min=0;r.max=len;r.step=0.1;r.value=0;r.setAttribute('aria-label','Timeline');pp.setAttribute('aria-label','Play or pause');fs.setAttribute('aria-label','Full screen');sk.hidden=true;
+  bar.appendChild(t);bar.appendChild(r);bar.appendChild(fs);o.appendChild(pp);o.appendChild(bar);o.appendChild(sk);v.appendChild(o);
+  function show(){hideAt=Date.now()+2500;o.classList.remove('hide')}
+  function playing(){return player&&player.getPlayerState&&player.getPlayerState()===1}
+  function now(){return player&&player.getCurrentTime?player.getCurrentTime():c.s}
+  function seek(x){if(player&&player.seekTo)player.seekTo(Math.min(c.e-0.5,Math.max(c.s,x)),true)}
+  var target=0;
+  pp.onclick=function(){if(!player||!player.playVideo)return;playing()?player.pauseVideo():player.playVideo();show()};
+  r.oninput=function(){drag=true;show();t.textContent=time(+r.value)+' / '+time(len)};
+  r.onchange=function(){seek(c.s+ +r.value);drag=false};
+  fs.onclick=function(){full?leave():enter(v);show()};
+  bar.onclick=function(e){e.stopPropagation();show()};
+  o.onclick=function(e){
+    e.stopPropagation();if(e.target===pp)return;
+    var box=o.getBoundingClientRect(),d=e.clientX<box.left+box.width/2?-1:1,n=Date.now();
+    if(n-last<400&&d===side){
+      clearTimeout(one);if(!sum)target=now();sum+=3;target=Math.min(c.e-0.5,Math.max(c.s,target+3*d));seek(target);
+      sk.textContent=(d<0?'\u00AB ':'')+sum+' s'+(d>0?' \u00BB':'');sk.style.left=d<0?'12%':'';sk.style.right=d>0?'12%':'';sk.hidden=false;
+      clearTimeout(off);off=setTimeout(function(){sk.hidden=true;sum=0},700);
+    }else{
+      sum=0;sk.hidden=true;clearTimeout(one);
+      one=setTimeout(function(){o.classList.contains('hide')?show():o.classList.add('hide')},400);
+    }
+    last=n;side=d;
+  };
+  timer=setInterval(function(){
+    var x=now();if(started&&x>=c.e){started=false;next();return}
+    if(!drag){r.value=Math.max(0,x-c.s);t.textContent=time(Math.max(0,x-c.s))+' / '+time(len)}
+    pp.textContent=playing()?'\u275A\u275A':'\u25B6';
+    if(playing()&&!drag&&Date.now()>hideAt)o.classList.add('hide');
+  },250);
+}
+function enter(v){
+  full=true;v.classList.add('full');
+  var d=document.documentElement;
+  if(d.requestFullscreen)d.requestFullscreen().then(function(){return screen.orientation.lock('landscape')}).catch(function(){});
+}
+function leave(){
+  full=false;if(cur>=0&&$('v'+cur))$('v'+cur).classList.remove('full');
+  if(document.fullscreenElement)document.exitFullscreen();
+}
+document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&full)leave()});
 function next(){
   for(var i=cur+1;i<view.length;i++)if(links[view[i].fn]){if(i>=shown){var f=shown;shown+=20;add(f)}$('c'+i).scrollIntoView({behavior:'smooth'});return play(i)}
+  if(player)player.pauseVideo();
 }
 $('so').onchange=$('ds').onchange=function(){shown=20;draw()};
 $('more').onclick=function(){var f=shown;shown+=20;add(f)};
