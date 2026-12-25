@@ -40,17 +40,30 @@ h3{margin:8px 12px 2px;font-size:1rem;line-height:1.35}
 .acts{display:flex;gap:10px;justify-content:flex-end;margin:8px 12px 0}
 .acts button{width:34px;min-height:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center}
 #more{height:30px}#more[hidden]{display:none}
+#hb{flex:0 0 auto;padding:0 13px}
+#hd{width:min(520px,94vw);max-height:84vh;border:0;border-radius:18px;padding:14px;background:var(--bg);color:var(--ink)}
+#hd .r{justify-content:space-between;margin-bottom:10px}
+#hd button.on{background:var(--accent);color:var(--on-accent)}
+.hn{font-size:.8rem}
+#hl button{display:block;width:100%;text-align:left;padding:10px 14px;margin:0 0 10px;overflow-wrap:anywhere}
+#hl small{display:block;font-weight:400;opacity:.7;margin-top:3px}
 #mfx{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99;visibility:hidden}
 </style></head><body><main>
 <div id="top">
 <div class="r"><select id="ds" aria-label="Discourse"></select>
-<label class="load" title="Load JSON or subtitles"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 9l5-5 5 5M5 20h14"/></svg>Load<input id="f" type="file" accept=".json,application/json,.vtt,.srt" multiple hidden></label></div>
+<label class="load" title="Load JSON or subtitles"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 9l5-5 5 5M5 20h14"/></svg>Load<input id="f" type="file" accept=".json,application/json,.vtt,.srt" multiple hidden></label>
+<button id="hb" type="button" title="History" aria-label="History"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button></div>
 <div class="r" id="sh"></div>
 <div class="r"><p id="m" role="status"></p><select id="so" aria-label="Sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="q">Quality</option><option value="sm">Works alone</option><option value="len">Shortest</option><option value="time">Talk order</option></select></div>
 </div>
 <div id="list"></div>
 <div id="more" aria-hidden="true"></div>
 </main>
+<dialog id="hd">
+<div class="r"><button type="button" id="hmine">My history</button><button type="button" id="hteam">Team history</button><button type="button" id="hx" aria-label="Close">&#10005;</button></div>
+<div class="r hn"><span id="hwho"></span><button type="button" id="hname">Change name</button></div>
+<div id="hl"></div>
+</dialog>
 
 <script>
 var $=function(i){return document.getElementById(i)},links={},clips=[],view=[],shown=20,shelf='short',player=null,cur=-1,ready=false,started=false;
@@ -75,16 +88,17 @@ function shelves(b){
   if(b.role==='hook')return['hook'];if(b.role==='end')return['close'];
   var d=b.e-b.s;return[d>240?'long':d>120?'medium':'short'];
 }
-$('f').onchange=async function(){
-  var out={tracks:[],state:null},bad=0,subs=0;
-  for(var f of this.files){try{var tx=await f.text();if(/\.(vtt|srt)$/i.test(f.name)){cues[name(f.name)]=tx.replace(/^WEBVTT[^\n]*\n/,'');subs++}else read(JSON.parse(tx),out)}catch(e){bad++}}
-  this.value='';
+$('f').onchange=function(){var fs=Array.from(this.files);this.value='';loadFiles(fs,true)};
+async function loadFiles(files,record){
+  var out={tracks:[],state:null},bad=0,subs=0,keep=[];
+  for(var f of files){try{var tx=await f.text();if(/\.(vtt|srt)$/i.test(f.name)){cues[name(f.name)]=tx.replace(/^WEBVTT[^\n]*\n/,'');subs++}else read(JSON.parse(tx),out);keep.push({name:f.name,text:tx})}catch(e){bad++}}
   var B=out.tracks.length?out.tracks:out.state;
   if(B){var seen={};clips=[];B.forEach(function(b){var s=Math.max(0,b.s+(b.ps||0)),e=b.e+(b.pe||0),k=b.fn+'|'+s+'|'+e;if(!seen[k]){seen[k]=1;RAW[k]=b;clips.push({n:b.n||0,fn:b.fn,s:s,e:e,t:b.title||b.t||'Clip',q:b.q||0,sm:b.sm||0,sh:shelves(b)})}})}
   try{localStorage.setItem('cp_links',JSON.stringify(links));localStorage.setItem('cp2_clips',JSON.stringify(clips))}catch(e){}
   if(B&&!clips.some(function(c){return c.sh.indexOf(shelf)>=0})){var x=SH.filter(function(k){return clips.some(function(c){return c.sh.indexOf(k[0])>=0})})[0];if(x)shelf=x[0]}
   mfDb(true);dis();draw(bad?bad+' file(s) could not be read.':subs?subs+' subtitle file(s) loaded.':'');
-};
+  if(record&&keep.length)hRecord(keep);
+}
 function time(s){s=Math.floor(s);var h=s/3600|0,m=(s/60|0)%60;return(h?h+':':'')+String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function name(f){return f.replace(/\.(vtt|srt|txt)$/i,'')}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
@@ -210,6 +224,60 @@ function mfRun(c,tpl){
     var t=setInterval(function(){var T=w.__cp.tpl();if(!T.el||T.el.style.display==='none'){clearInterval(t);f.style.visibility='hidden'}},300);
   },function(){say('Moonforge did not start. Reload the page and try again.')});
 }
+/*NOTE[history] Shared JSON history in Firebase Realtime Database (project lirlytek), plain REST, no SDK. READ before editing:
+- history/<id> = {who, name, time, size, file, gz} ; files/<file> = the JSON text (gzipped, base64 when gz is 1). Database rules: read and add only.
+- "My history" = entries whose who equals the saved name, so the same name on phone and laptop shows the same list. It is not a login.
+- opening an entry must call loadFiles(...,false), or every opening would be recorded again. */
+var DB='https://lirlytek-default-rtdb.firebaseio.com',HT='mine',HI=[];
+function hWho(){try{return localStorage.getItem('cp_who')||''}catch(e){return''}}
+function hAsk(){var n=(prompt('Your name for the history (everyone who opens this site can see it and the files you load). Cancel = do not record.',hWho())||'').trim().slice(0,40);if(n){try{localStorage.setItem('cp_who',n)}catch(e){}}return n}
+async function hReq(path,body){var r=await fetch(DB+'/'+path+'.json',body===undefined?{}:{method:'PUT',body:JSON.stringify(body)});if(!r.ok)throw new Error(r.status);return r.json()}
+async function hPack(t){
+  if(!window.CompressionStream)return{gz:0,d:t};
+  var u=new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),s='';
+  for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
+  return{gz:1,d:btoa(s)};
+}
+async function hUnpack(f,gz){
+  if(!gz)return f;
+  var s=atob(f),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+function hHash(t){var a=5381,b=52711;for(var i=0;i<t.length;i++){var c=t.charCodeAt(i);a=(a*33^c)>>>0;b=(b*31+c)>>>0}return a.toString(36)+'-'+b.toString(36)+'-'+t.length}
+async function hRecord(list){
+  var who=hWho()||hAsk();if(!who){$('m').textContent='Loaded. Not added to history.';return}
+  var done=0;
+  for(var x of list){try{
+    var p=await hPack(x.text),file=hHash(x.text)+'-'+p.gz;
+    if(p.d.length>9500000){$('m').textContent=x.name+' is too big for the history.';continue}
+    try{await hReq('files/'+file,p.d)}catch(e){if((await hReq('files/'+file))===null)throw e} /* already there = same file loaded before */
+    await hReq('history/'+Date.now()+'-'+Math.random().toString(36).slice(2,8),{who:who,name:x.name,time:Date.now(),size:x.text.length,file:file,gz:p.gz});done++;
+  }catch(e){$('m').textContent='Loaded, but not saved to history. Check the internet and the database rules.';return}}
+  if(done)$('m').textContent=done+' file(s) added to history.';
+}
+function hDraw(){
+  $('hmine').className=HT==='mine'?'on':'';$('hteam').className=HT==='team'?'on':'';
+  var me=hWho().toLowerCase(),L=$('hl');$('hwho').textContent=me?'Name: '+hWho():'No name yet';L.textContent='';
+  var list=HI.filter(function(x){return HT==='team'||(me&&String(x.who).toLowerCase()===me)});
+  if(!list.length)L.appendChild(el('p','',HT==='mine'&&!me?'Tap Change name to see your history.':'Nothing here yet.'));
+  list.forEach(function(x){
+    var b=el('button','',x.name);b.type='button';b.appendChild(el('small','',x.who+' | '+new Date(x.time).toLocaleString()+' | '+Math.max(1,Math.round(x.size/1024))+' KB'));
+    b.onclick=async function(){
+      $('hd').close();$('m').textContent='Opening '+x.name+'...';
+      try{var d=await hReq('files/'+x.file);var text=await hUnpack(d,x.gz);await loadFiles([new File([text],x.name)],false);$('m').textContent='Opened '+x.name+'.'}
+      catch(e){$('m').textContent='Could not open that file.'}
+    };
+    L.appendChild(b);
+  });
+}
+async function hShow(){
+  $('hd').showModal();HI=[];hDraw();$('hl').textContent='Loading...';
+  try{var d=await hReq('history');HI=Object.values(d||{}).sort(function(a,b){return b.time-a.time});hDraw()}
+  catch(e){$('hl').textContent='Could not reach the history. Check the internet and that the database rules are published.'}
+}
+$('hb').onclick=hShow;$('hx').onclick=function(){$('hd').close()};
+$('hmine').onclick=function(){HT='mine';hDraw()};$('hteam').onclick=function(){HT='team';hDraw()};
+$('hname').onclick=function(){hAsk();hDraw()};
 function onYouTubeIframeAPIReady(){ready=true}
 dis();draw();
 </script>
